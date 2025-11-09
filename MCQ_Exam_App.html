@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Vineet Computer Centre - Computer MCQ</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans',Arial; margin:0; padding:0; background:#f4f6fb}
+    .container{max-width:980px;margin:24px auto;background:white;padding:18px;border-radius:10px;box-shadow:0 6px 20px rgba(20,30,60,0.06)}
+    h1,h2{margin:0 0 10px}
+    .login, .exam, .editor{display:none}
+    .visible{display:block}
+    .qcard{border:1px solid #e6e9ef;padding:12px;border-radius:8px;margin-bottom:12px}
+    .options label{display:block;margin:6px 0;padding:8px;border-radius:6px;border:1px solid transparent}
+    .options input[type=radio]{margin-right:8px}
+    .btn{display:inline-block;padding:8px 12px;border-radius:8px;border:none;cursor:pointer}
+    .btn-primary{background:#2563eb;color:white}
+    .btn-ghost{background:transparent;border:1px solid #cbd5e1}
+    .topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+    .small{font-size:13px;color:#475569}
+    input[type=text], input[type=password], select{padding:8px;border-radius:6px;border:1px solid #cbd5e1;width:100%}
+    .score{font-size:18px;font-weight:600}
+    .edit-area{background:#f8fafc;padding:8px;border-radius:6px;margin-top:6px}
+    .question-num{font-weight:700}
+    .footer{margin-top:12px;color:#64748b}
+    pre{white-space:pre-wrap;word-wrap:break-word}
+  </style>
+</head>
+<body>
+<div class="container">
+  <div id="welcome" class="visible">
+    <h1>Vineet Computer Centre</h1>
+    <h2>Computer MCQ</h2>
+    <p class="small">Offline exam software. Login with ID to load that ID's questions. Teacher can save question sets per ID.</p>
+    <div style="margin-top:12px">
+      <button class="btn btn-primary" id="gotoLogin">Login to start exam</button>
+      <button class="btn btn-ghost" id="gotoEditor">Open Question Editor</button>
+    </div>
+    <hr style="margin-top:12px" />
+    <p class="small">Default: open without login shows default 100 MCQ. Login loads ID-specific set if saved.</p>
+  </div>
+
+  <div id="login" class="login">
+    <h2>Login (ID / Password)</h2>
+    <div style="display:grid;gap:8px;max-width:480px">
+      <label>ID <input type="text" id="loginId" placeholder="ID jaise class10A"></label>
+      <label>Password <input type="password" id="loginPass" placeholder="Password"></label>
+      <label>Name (display on report) <input type="text" id="studentName" placeholder="Student ka naam"></label>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary" id="btnLogin">Login</button>
+        <button class="btn btn-ghost" id="btnBackFromLogin">Back</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="exam" class="exam">
+    <div class="topbar">
+      <div>
+        <h2>MCQ Exam</h2>
+        <div class="small">Student: <span id="displayName"></span> | Questions: <span id="totalQ">100</span></div>
+      </div>
+      <div>
+        <button class="btn btn-ghost" id="btnFinish">Submit & Score</button>
+        <button class="btn btn-ghost" id="btnBackExam">Logout</button>
+      </div>
+    </div>
+    <div id="questionArea"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
+      <div>
+        <button class="btn btn-ghost" id="btnPrev">Previous</button>
+        <button class="btn btn-ghost" id="btnNext">Next</button>
+      </div>
+      <div class="small">Tip: Answers auto-save locally. Editor se ID-specific sets save.</div>
+    </div>
+    <div class="footer" id="resultArea"></div>
+  </div>
+
+  <div id="editor" class="editor">
+    <div class="topbar">
+      <div><h2>Question Editor (Teacher)</h2><div class="small">Edit default or save for specific ID.</div></div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost" id="btnExport">Export JSON</button>
+        <button class="btn btn-ghost" id="btnReset">Reset default</button>
+        <button class="btn btn-primary" id="btnBackEditor">Back</button>
+      </div>
+    </div>
+
+    <div style="margin-bottom:8px;display:flex;gap:8px;align-items:center">
+      <label style="width:220px">Save changes for ID: <input type="text" id="saveForId" placeholder="e.g. class10A"></label>
+      <label>Password for ID: <input type="text" id="saveForPass" placeholder="password (optional)"></label>
+      <button class="btn btn-primary" id="btnSaveForId">Save for this ID</button>
+    </div>
+
+    <div id="editorList" style="max-height:500px;overflow:auto;padding-right:6px"></div>
+    <div style="margin-top:8px">
+      <button class="btn btn-primary" id="btnSaveEditor">Save All (default)</button>
+      <button class="btn btn-ghost" id="btnDownloadJSON">Download JSON</button>
+    </div>
+    <div style="margin-top:8px" class="small">Note: Saved question sets are stored on this computer only.</div>
+  </div>
+
+</div>
+
+<script>
+// Utility
+function generateSampleQuestions(n, prefix='Q') {
+  const qs = [];
+  for (let i = 1; i <= n; i++) {
+    qs.push({
+      id: i,
+      text: `${i}. Sample question ${i} (Computer).`,
+      options: { A: `Option A`, B: `Option B`, C: `Option C`, D: `Option D` },
+      answer: ['A','B','C','D'][Math.floor(Math.random()*4)]
+    });
+  }
+  return qs;
+}
+
+// Storage keys
+const STORAGE_KEY = 'vineet_mcq_data_v1';
+let data = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+
+if (!data) {
+  data = {
+    credentials: { 'default': '' }, // optional passwords per ID
+    questionSets: { 'default': generateSampleQuestions(100) }
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+// UI refs
+const welcomeDiv = document.getElementById('welcome');
+const loginDiv = document.getElementById('login');
+const examDiv = document.getElementById('exam');
+const editorDiv = document.getElementById('editor');
+const editorList = document.getElementById('editorList');
+const resultArea = document.getElementById('resultArea');
+const displayName = document.getElementById('displayName');
+const totalQ = document.getElementById('totalQ');
+
+let currentUser = null;
+let answers = {};
+let currentIndex = 0;
+let currentSetId = 'default';
+let questions = data.questionSets['default'];
+
+// Navigation
+document.getElementById('gotoLogin').addEventListener('click', ()=>toggle('login'));
+document.getElementById('btnBackFromLogin').addEventListener('click', ()=>toggle('welcome'));
+document.getElementById('gotoEditor').addEventListener('click', ()=>{ toggle('editor'); renderEditor(); });
+
+document.getElementById('btnBackExam').addEventListener('click', ()=>{ logout(); });
+document.getElementById('btnPrev').addEventListener('click', ()=>{ if(currentIndex>0) { currentIndex--; renderQuestion(currentIndex); } });
+document.getElementById('btnNext').addEventListener('click', ()=>{ if(currentIndex < questions.length-1) { currentIndex++; renderQuestion(currentIndex); } });
+document.getElementById('btnFinish').addEventListener('click', ()=>{ finishExam(); });
+
+// Login handler
+document.getElementById('btnLogin').addEventListener('click', ()=>{
+  const id = document.getElementById('loginId').value.trim() || 'default';
+  const pass = document.getElementById('loginPass').value || '';
+  const name = document.getElementById('studentName').value.trim() || 'Student';
+
+  // if ID has password set in data.credentials, check it
+  if (data.credentials && data.credentials[id] && data.credentials[id] !== '' && data.credentials[id] !== pass) {
+    alert('Password galat hai for ID: ' + id);
+    return;
+  }
+
+  currentUser = { id, name };
+  displayName.textContent = name;
+  // load questions for this id if present, else default
+  if (data.questionSets && data.questionSets[id]) {
+    questions = data.questionSets[id];
+    currentSetId = id;
+  } else {
+    questions = data.questionSets['default'];
+    currentSetId = 'default';
+  }
+  totalQ.textContent = questions.length;
+  answers = JSON.parse(localStorage.getItem('mcq_answers_' + id) || '{}');
+  currentIndex = 0;
+  toggle('exam');
+  renderQuestion(currentIndex);
+});
+
+function toggle(view) {
+  welcomeDiv.classList.remove('visible');
+  loginDiv.classList.remove('visible');
+  examDiv.classList.remove('visible');
+  editorDiv.classList.remove('visible');
+  if (view === 'welcome') welcomeDiv.classList.add('visible');
+  if (view === 'login') loginDiv.classList.add('visible');
+  if (view === 'exam') examDiv.classList.add('visible');
+  if (view === 'editor') editorDiv.classList.add('visible');
+}
+
+function renderQuestion(index) {
+  const q = questions[index];
+  const area = document.getElementById('questionArea');
+  area.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'qcard';
+  const head = document.createElement('div');
+  head.innerHTML = '<div class="question-num">' + q.text + '</div>';
+  const opts = document.createElement('div');
+  opts.className = 'options';
+  ['A','B','C','D'].forEach(opt => {
+    const lab = document.createElement('label');
+    lab.innerHTML = `<input type="radio" name="q${q.id}" value="${opt}"> <strong>${opt}.</strong> ${q.options[opt]}`;
+    opts.appendChild(lab);
+  });
+  card.appendChild(head);
+  card.appendChild(opts);
+  area.appendChild(card);
+
+  // restore answer
+  if (answers[q.id]) {
+    const sel = document.querySelector(`input[name=q${q.id}][value="${answers[q.id]}"]`);
+    if (sel) sel.checked = true;
+  }
+
+  // change listener
+  const radios = document.querySelectorAll(`input[name=q${q.id}]`);
+  radios.forEach(r => r.addEventListener('change', e => {
+    answers[q.id] = e.target.value;
+    localStorage.setItem('mcq_answers_' + currentUser.id, JSON.stringify(answers));
+    // update progress
+    resultArea.innerHTML = `<div class="small">Progress: ${Object.keys(answers).length} answered / ${questions.length}</div>`;
+  }));
+
+  resultArea.innerHTML = `<div class="small">Progress: ${Object.keys(answers).length} answered / ${questions.length}</div>`;
+}
+
+function finishExam() {
+  let score = 0;
+  questions.forEach(q => {
+    if (answers[q.id] && answers[q.id] === q.answer) score++;
+  });
+  const percent = ((score / questions.length) * 100).toFixed(2);
+  resultArea.innerHTML = `<div class="score">Result for <strong>${currentUser.name}</strong>: ${score} / ${questions.length} (${percent}%)</div>`;
+}
+
+function logout() {
+  currentUser = null;
+  answers = {};
+  currentIndex = 0;
+  questions = data.questionSets['default'];
+  toggle('welcome');
+}
+
+// Editor render and save
+function renderEditor() {
+  editorList.innerHTML = '';
+  const set = questions; // initially default set
+  const active = data.questionSets['default'];
+  active.forEach(q => {
+    const el = document.createElement('div');
+    el.className = 'qcard';
+    el.innerHTML = `
+      <div><strong>Q${q.id}:</strong></div>
+      <div style="margin-top:6px"><input type="text" data-id="${q.id}" class="edit-qtext" value="${escapeHtml(q.text)}"></div>
+      <div class="edit-area">
+        <label>A <input type="text" data-id="${q.id}" data-opt="A" class="edit-opt" value="${escapeHtml(q.options.A)}"></label>
+        <label>B <input type="text" data-id="${q.id}" data-opt="B" class="edit-opt" value="${escapeHtml(q.options.B)}"></label>
+        <label>C <input type="text" data-id="${q.id}" data-opt="C" class="edit-opt" value="${escapeHtml(q.options.C)}"></label>
+        <label>D <input type="text" data-id="${q.id}" data-opt="D" class="edit-opt" value="${escapeHtml(q.options.D)}"></label>
+        <div style="margin-top:6px">Correct answer:
+          <select data-id="${q.id}" class="edit-correct">
+            <option ${q.answer==='A'? 'selected':''}>A</option>
+            <option ${q.answer==='B'? 'selected':''}>B</option>
+            <option ${q.answer==='C'? 'selected':''}>C</option>
+            <option ${q.answer==='D'? 'selected':''}>D</option>
+          </select>
+        </div>
+      </div>
+    `;
+    editorList.appendChild(el);
+  });
+}
+
+function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+document.getElementById('btnSaveEditor').addEventListener('click', ()=>{
+  const qtexts = document.querySelectorAll('.edit-qtext');
+  qtexts.forEach(inp => {
+    const id = Number(inp.dataset.id);
+    const q = data.questionSets['default'].find(x => x.id === id);
+    if (q) q.text = inp.value;
+  });
+  const opts = document.querySelectorAll('.edit-opt');
+  opts.forEach(inp => {
+    const id = Number(inp.dataset.id);
+    const opt = inp.dataset.opt;
+    const q = data.questionSets['default'].find(x => x.id === id);
+    if (q) q.options[opt] = inp.value;
+  });
+  const corr = document.querySelectorAll('.edit-correct');
+  corr.forEach(sel => {
+    const id = Number(sel.dataset.id);
+    const q = data.questionSets['default'].find(x => x.id === id);
+    if (q) q.answer = sel.value;
+  });
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  alert('Default questions saved on this computer.');
+});
+
+// Save for ID button
+document.getElementById('btnSaveForId').addEventListener('click', ()=>{
+  const id = document.getElementById('saveForId').value.trim();
+  const pass = document.getElementById('saveForPass').value.trim();
+  if (!id) { alert('ID daalein'); return; }
+  // collect editor fields (current default set)
+  const newSet = data.questionSets['default'].map(q => JSON.parse(JSON.stringify(q)));
+  data.questionSets[id] = newSet;
+  if (!data.credentials) data.credentials = {};
+  data.credentials[id] = pass || '';
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  alert('Questions saved for ID: ' + id);
+});
+
+// Export / download JSON
+document.getElementById('btnExport').addEventListener('click', ()=>{
+  const json = JSON.stringify(data, null, 2);
+  const w = window.open('', '_blank');
+  w.document.write('<pre>' + json.replace(/</g,'&lt;') + '</pre>');
+});
+document.getElementById('btnDownloadJSON').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'vineet_mcq_data.json'; a.click();
+  URL.revokeObjectURL(url);
+});
+
+document.getElementById('btnReset').addEventListener('click', ()=>{
+  if (confirm('Replace default set with new sample 100 questions?')) {
+    data.questionSets['default'] = generateSampleQuestions(100);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    renderEditor();
+    alert('Default reset.');
+  }
+});
+
+// ensure default exists
+if (!data.questionSets || !data.questionSets['default']) {
+  data.questionSets = data.questionSets || {};
+  data.questionSets['default'] = generateSampleQuestions(100);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+// initial editor render
+function init(){ renderEditor(); }
+init();
+
+</script>
+</body>
+</html>
